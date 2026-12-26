@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "Mikser: moje pieniądze",
+  "short_name": "Mikser",
+  "lang": "pl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#DCE1E5",
+  "theme_color": "#DCE1E5",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Wpłata", "url": "./?do=in" },
+    { "name": "Wypłata", "url": "./?do=out" },
+    { "name": "Przenieś", "url": "./?do=move" }
+  ]
+}
