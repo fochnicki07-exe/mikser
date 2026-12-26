@@ -110,7 +110,7 @@ function clean(r) {
   } else {
     str('name', 60); int('ord');
     if (!o.name) return null;
-    if (r.type === 'acc') { o.kind = r.kind === 'save' ? 'save' : 'work'; o.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : COLORS[0]; int('pct'); int('goal'); if (r.arch) o.arch = 1; }
+    if (r.type === 'acc') { o.kind = r.kind === 'save' ? 'save' : 'work'; o.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : COLORS[0]; int('pct'); int('goal'); int('start'); if (r.lock) o.lock = 1; if (r.arch) o.arch = 1; }
   }
   return o;
 }
@@ -220,7 +220,7 @@ const accName = id => live(id)?.name || 'Usunięte miejsce';
 const accColor = id => live(id)?.color || '#5C6B78';
 const catName = id => live(id)?.name || 'Bez kategorii';
 function balances() {
-  const b = new Map(all('acc').map(a => [a.id, 0]));
+  const b = new Map(all('acc').map(a => [a.id, a.start || 0]));
   for (const x of all('tx')) {
     if (x.to && b.has(x.to)) b.set(x.to, b.get(x.to) + x.amt);
     if (x.from && b.has(x.from)) b.set(x.from, b.get(x.from) - x.amt);
@@ -250,6 +250,7 @@ const ICON = {
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   eye: I('<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="f" cx="12" cy="12" r="3"/>'),
   eyeoff: I('<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM4 20 20 4"/>'),
+  lock: I('<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   x: I('<path d="M6 6l12 12M18 6 6 18"/>'),
   prev: I('<path d="M15 5l-7 7 7 7"/>'), next: I('<path d="M9 5l7 7-7 7"/>'),
 };
@@ -282,8 +283,8 @@ function paintSync() {
 
 /* Mikser: każda firma to kanał, wysokość suwaka to saldo */
 function vMix() {
-  const b = balances(), list = accs(), saves = list.filter(a => a.kind === 'save');
-  const total = sum([...b.values()], v => v), saved = sum(all('acc').filter(a => a.kind === 'save'), a => b.get(a.id));
+  const b = balances(), locked = accs('save').filter(a => a.lock), list = accs().filter(a => !a.lock), saves = list.filter(a => a.kind === 'save');
+  const total = sum([...b.values()], v => v), saved = sum(all('acc').filter(a => a.kind === 'save' && !a.lock), a => b.get(a.id)), safe = sum(all('acc').filter(a => a.lock), a => b.get(a.id));
   const m = totals(txs().filter(x => x.date.startsWith(iso().slice(0, 7))));
   const potSum = sum(saves, a => b.get(a.id)), many = saves.length > 1;
   const max = Math.max(1, potSum, ...list.map(a => b.get(a.id)));
@@ -298,10 +299,11 @@ function vMix() {
   };
   const last = txs().slice(0, 6);
   return `<section class="sum"><div><span>Masz razem</span><strong class="${total < 0 ? 'neg' : ''}">${zl(total)}</strong></div>
-      <p>Z tego <b>${zl(saved)}</b> to oszczędności, a <b>${zl(total - saved)}</b> jest w firmach.</p></section>
+      <p>Z tego <b>${zl(saved)}</b> to oszczędności, ${safe ? `<b>${zl(safe)}</b> jest nietykalne, ` : ''}a <b>${zl(total - saved - safe)}</b> jest w firmach.</p></section>
     <section class="deck"><div class="chans">${list.filter(a => a.kind === 'work').map(a => chan(a)).join('')}
       <button class="chan new" data-acc="work">${ICON.plus}<span>Dodaj firmę</span></button></div>
       <div class="master ${many ? 'many' : ''}">${many ? chan({ ...saves[0], name: 'Oszczędności' }, true) : ''}${saves.map(a => chan(a)).join('')}</div></section>
+    ${locked.length ? `<ul class="safe">${locked.map(a => { const v = b.get(a.id), miss = Math.max(0, (a.goal || 0) - v); return `<li style="--c:${a.color}"><button data-chan="${a.id}">${ICON.lock}<span><b>${esc(a.name)}</b><small>${miss ? `Do uzupełnienia ${zl(miss)}` : 'Nie ruszać'}</small></span><strong>${zl(v)}</strong></button></li>`; }).join('')}</ul>` : ''}
     <p class="hint">Pociągnij suwak firmy w dół, żeby odłożyć część na oszczędności.</p>
     <div class="quick"><button data-form="in">Wpłata</button><button data-form="out">Wypłata</button><button data-form="move">Przenieś</button></div>
     <section><h2>${monthName(iso().slice(0, 7), { month: 'long' }).replace(/^./, c => c.toUpperCase())}</h2>
@@ -365,10 +367,10 @@ function vSave() {
     const first = mine.length ? mine[mine.length - 1].date : iso(), months = clamp((day(iso()) - day(first)) / 864e5 / 30, 1, 3);
     const pace = sum(mine, x => x.to === a.id ? x.amt : -x.amt) / months;
     const n = a.goal && v < a.goal && pace > 0 ? Math.ceil((a.goal - v) / pace) : 0;
-    const say = !a.goal ? '' : v >= a.goal ? 'Cel osiągnięty.' : `Brakuje ${zl(a.goal - v)}.` + (n && n < 120 && !hidden ? ` W obecnym tempie: ${monthName(addMonths(iso().slice(0, 7), n))}.` : '');
-    return `<article class="pot" style="--c:${a.color}"><header><h2>${esc(a.name)}</h2><button class="link" data-acc="${a.id}">Zmień</button></header>
+    const say = !a.goal ? '' : v >= a.goal ? (a.lock ? 'Pełna kwota jest na miejscu.' : 'Cel osiągnięty.') : `${a.lock ? 'Do uzupełnienia' : 'Brakuje'} ${zl(a.goal - v)}.` + (n && n < 120 && !hidden ? ` W obecnym tempie: ${monthName(addMonths(iso().slice(0, 7), n))}.` : '');
+    return `<article class="pot" style="--c:${a.color}"><header><h2>${a.lock ? ICON.lock : ''}${esc(a.name)}</h2><button class="link" data-acc="${a.id}">Zmień</button></header>
       <strong class="${v < 0 ? 'neg' : ''}">${zl(v)}</strong>${a.goal ? `<div class="goal" role="img" aria-label="${Math.round(p)}% celu"><i style="width:${p}%"></i></div><p>${Math.round(p)}% z ${zl(a.goal)}. ${say}</p>` : `<p>Ustaw kwotę celu, a pokażę, kiedy ją uzbierasz.</p>`}
-      <div class="quick"><button data-form="move" data-to="${a.id}">Odłóż</button><button data-form="out" data-a="${a.id}">Wydaj</button></div></article>`;
+      <div class="quick"><button data-form="move" data-to="${a.id}">${a.lock ? 'Uzupełnij' : 'Odłóż'}</button><button data-form="out" data-a="${a.id}">Wydaj</button></div></article>`;
   }).join('');
   const spent = txs().filter(x => x.kind === 'out' && isSave(x.from));
   return `<div class="pots">${pots}<button class="pot new" data-acc="save">${ICON.plus}<span>Nowy cel, np. nowy sprzęt albo wakacje</span></button></div>
@@ -452,6 +454,9 @@ function liveForm(from) {
   readForm();
   const w = $('.warn', sheet), v = avail(F.a); w.textContent = ''; w.classList.remove('bad');
   if (F.kind !== 'in' && F.amt > v) w.textContent = `W „${accName(F.a)}” jest ${zl(v)}, więc zejdzie na minus.`;
+  const lk = F.kind !== 'in' && live(F.a)?.lock && !F.edit;
+  if (F.sure && F.sure !== F.a) { F.sure = null; const m = $('button.main', sheet); m.textContent = { in: 'Wpłać', out: 'Wypłać', move: 'Przenieś' }[F.kind]; }
+  if (lk) w.textContent = `„${accName(F.a)}” to nietykalne pieniądze. ` + w.textContent;
   const r = fld('fade');
   if (r) { r.disabled = v <= 0; if (from !== 'fade') r.value = v > 0 ? clamp(F.amt / v * 1000, 0, 1000) : 0; r.style.setProperty('--p', r.value / 10 + '%'); r.style.setProperty('--c', accColor(F.a)); r.style.setProperty('--d', accColor(F.to)); }
   const s = $('.auto small', sheet); if (s) s.textContent = F.pct && F.amt ? `Odłożysz ${zl(Math.round(F.amt * F.pct / 100))}, zostanie ${zl(F.amt - Math.round(F.amt * F.pct / 100))}.` : '';
@@ -465,6 +470,7 @@ function submitTx() {
   if (!/^\d{4}-\d\d-\d\d$/.test(F.date)) return bad('Wybierz datę.', 'date');
   if (F.kind === 'move' && (!F.to || F.to === F.a)) return bad('Wybierz dwa różne miejsca.');
   if (F.kind === 'out' && !F.cat) return bad('Wybierz, na co poszły pieniądze.');
+  if (F.kind !== 'in' && live(F.a)?.lock && !F.edit && F.sure !== F.a) { F.sure = F.a; $('button.main', sheet).textContent = 'Tak, ruszam nietykalne'; return bad(`Na pewno? „${accName(F.a)}” to pieniądze, których miałeś nie ruszać.`); }
   const id = F.edit?.id || uid(), made = F.edit?.made || Date.now();
   const x = { id, type: 'tx', kind: F.kind, amt: F.amt, date: F.date, made };
   if (F.note) x.note = F.note;
@@ -493,11 +499,11 @@ function chanSheet(id) {
     <div class="btns end"><button data-acc="${id}">Zmień nazwę, kolor i procent</button>${list.length > 15 ? `<button data-tohist="acc" data-v="${id}">Cała historia</button>` : ''}</div></div>`);
 }
 function accForm(arg) {
-  const a = live(arg), kind = a?.kind || arg, used = a && all('tx').some(x => x.from === a.id || x.to === a.id);
+  const a = live(arg), kind = a?.kind || arg, used = a && (a.start > 0 || all('tx').some(x => x.from === a.id || x.to === a.id));
   const color = a?.color || COLORS.find(c => !accs('', 1).some(x => x.color === c)) || COLORS[4];
   openSheet(`<form method="dialog" data-f="acc" novalidate>${head(a ? 'Zmień: ' + esc(a.name) : kind === 'save' ? 'Nowy cel' : 'Nowa firma lub praca')}
     <label class="fld"><span>Nazwa</span><input name="name" maxlength="40" autocomplete="off" value="${esc(a?.name || '')}"></label>
-    ${kind === 'save' ? `<label class="fld"><span>Ile chcesz uzbierać (nieobowiązkowe)</span><input name="goal" inputmode="decimal" autocomplete="off" value="${forInput(a?.goal)}" placeholder="np. 10 000"></label>`
+    ${kind === 'save' ? `<label class="fld"><span>Ile chcesz uzbierać (nieobowiązkowe)</span><input name="goal" inputmode="decimal" autocomplete="off" value="${forInput(a?.goal)}" placeholder="np. 10 000"></label><label class="fld"><span>Ile było tam na początku (nie liczy się jako zarobek)</span><input name="start" inputmode="decimal" autocomplete="off" value="${forInput(a?.start)}" placeholder="0"></label><label class="chk"><input type="checkbox" name="lock" ${a?.lock ? 'checked' : ''}><span>Nietykalne: ostrzegaj, zanim coś stąd wypłacę</span></label>`
       : `<label class="fld"><span>Ile procent każdej wpłaty odkładać</span><input name="pct" inputmode="numeric" maxlength="3" autocomplete="off" value="${a?.pct || 0}"></label>`}
     <fieldset><legend>Kolor</legend><div class="cols">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''} aria-label="Kolor ${c}"><i style="background:${c}"></i></label>`).join('')}</div></fieldset>
     <p class="warn" role="alert"></p><div class="btns end">${a ? `<button type="button" class="del" data-act="dropacc">${a.arch ? 'Przywróć' : used ? 'Schowaj' : 'Usuń'}</button>` : ''}<button class="main">Zapisz</button></div></form>`);
@@ -505,14 +511,14 @@ function accForm(arg) {
   onOk = () => {
     const name = val('name').trim(); if (!name) return bad('Wpisz nazwę.', 'name');
     const r = { ...(a || { id: uid(), type: 'acc', kind, ord: Math.max(0, ...accs(kind, 1).map(x => x.ord || 0)) + 1 }), name, color: val('color') };
-    if (kind === 'save') { r.goal = parseMoney(val('goal')); if (val('goal').trim() && !r.goal) return bad('Wpisz kwotę, np. 10 000.', 'goal'); } else r.pct = clamp(parseInt(val('pct'), 10) || 0, 0, 100);
+    if (kind === 'save') { r.goal = parseMoney(val('goal')); if (val('goal').trim() && !r.goal) return bad('Wpisz kwotę, np. 10 000.', 'goal'); r.start = parseMoney(val('start')); if (!r.start && /[1-9]/.test(val('start'))) return bad('Wpisz kwotę, np. 5 475.', 'start'); r.lock = fld('lock').checked ? 1 : 0; } else r.pct = clamp(parseInt(val('pct'), 10) || 0, 0, 100);
     closeSheet(); save(r); toast(`Zapisano: ${name}.`);
   };
   sheet.dataset.acc = a?.id || '';
 }
 function dropAcc() {
   const a = live(sheet.dataset.acc); if (!a) return;
-  const used = all('tx').some(x => x.from === a.id || x.to === a.id);
+  const used = a.start > 0 || all('tx').some(x => x.from === a.id || x.to === a.id);
   closeSheet();
   if (a.arch) return save({ ...a, arch: 0 });
   used ? save({ ...a, arch: 1 }) : remove(a);

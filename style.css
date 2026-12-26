@@ -87,7 +87,7 @@ main>section>h2{margin-bottom:10px}
 .dayg{margin-top:22px}.dayg h2{font-size:15px;color:var(--mute)}
 
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.filters input{grid-column:1/-1}
-input:not([type=radio],[type=range],[type=file]),select{width:100%;min-height:48px;padding:0 12px;background:var(--plate);border:1px solid var(--line);border-radius:6px;min-width:0}
+input:not([type=radio],[type=range],[type=file],[type=checkbox]),select{width:100%;min-height:48px;padding:0 12px;background:var(--plate);border:1px solid var(--line);border-radius:6px;min-width:0}
 .filters select:last-child{grid-column:1/-1}
 ::placeholder{color:var(--mute);opacity:1}
 
@@ -108,6 +108,14 @@ th:first-child,td:first-child{text-align:left;padding-left:0;white-space:normal}
 
 @media (max-width:639px){.many .chan:not(.agg){display:none}.many .agg{border-right:0}}
 @media (min-width:640px){.agg{display:none}}
+
+/* nietykalne */
+.safe{margin-top:10px;background:var(--well);border:1px solid var(--line);border-radius:10px;padding:0 14px}
+.safe li+li{border-top:1px solid var(--line)}
+.safe button{display:flex;align-items:center;gap:12px;width:100%;min-height:60px}
+.safe svg{color:var(--mute)}.safe span{flex:1;min-width:0}.safe b{font-weight:600;overflow-wrap:anywhere}.safe small{display:block;color:var(--mute);font-size:14px}.safe strong{font-weight:600;white-space:nowrap}
+.pot h2{display:flex;align-items:center;gap:8px}.pot h2 svg{width:20px;height:20px;color:var(--mute)}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}.chk input{width:22px;height:22px;flex:none;accent-color:#1F5FE0}
 
 /* oszczędności */
 .pots{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
