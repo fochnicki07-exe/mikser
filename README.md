@@ -1,4 +1,4 @@
-# Mikser
+# Centrum oszczędności
 
 Twoje centrum pieniędzy: Ekwador, Hirpol, DJ Fabek, Error i oszczędności w jednym miejscu.
 Działa offline i samo synchronizuje się między telefonem a komputerem.
@@ -49,4 +49,4 @@ Od razu otwórz aplikację i ustaw hasło (co najmniej 10 znaków). Na kolejnych
 | `sw.js` | działanie offline |
 | `serwer/Code.gs` | kod skrytki do wklejenia w Google Apps Script |
 
-Czcionka Fira Sans: licencja SIL Open Font License 1.1.
+Czcionka Inter: licencja SIL Open Font License 1.1.

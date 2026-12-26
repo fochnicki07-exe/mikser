@@ -1,8 +1,8 @@
 // Pliki aplikacji: najpierw sieć (świeża wersja), a bez zasięgu kopia z urządzenia.
-const CACHE = 'mikser-v2';
+const CACHE = 'mikser-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  'fonts/fira-400.woff', 'fonts/fira-600.woff', 'fonts/fira-800.woff'];
+  'fonts/inter-400.woff', 'fonts/inter-600.woff', 'fonts/inter-800.woff'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

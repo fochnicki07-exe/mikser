@@ -1,5 +1,5 @@
 'use strict';
-/* MIKSER: wpłaty, wypłaty i oszczędności z kilku firm. Działa offline, synchronizuje się sam. */
+/* CENTRUM OSZCZĘDNOŚCI: wpłaty, wypłaty i oszczędności z kilku firm. Działa offline, synchronizuje się sam. */
 
 /* ───────── Drobiazgi ───────── */
 const $ = (s, r = document) => r.querySelector(s);
@@ -34,13 +34,13 @@ function parseMoney(s) {
 /* ───────── Dane na urządzeniu ───────── */
 const R = new Map();              // id → wpis
 let db = null, dev = uid(), conn = null, rev = 0;
-const COLORS = ['#1F5FE0', '#E8590C', '#C2186B', '#7B2FF7', '#0E8F63', '#0B86A0', '#B3261E', '#5C6B78', '#F2B705'];
+const COLORS = ['#1F5FE0', '#E8590C', '#C2186B', '#7B2FF7', '#0E8F63', '#0B86A0', '#B3261E', '#5C6B78', '#9A6A00'];
 const SEED = [
   { id: 'a-ekwador', type: 'acc', kind: 'work', name: 'Ekwador', color: '#1F5FE0', ord: 1 },
   { id: 'a-hirpol', type: 'acc', kind: 'work', name: 'Hirpol', color: '#E8590C', ord: 2 },
   { id: 'a-djfabek', type: 'acc', kind: 'work', name: 'DJ Fabek', color: '#C2186B', ord: 3 },
   { id: 'a-error', type: 'acc', kind: 'work', name: 'Error', color: '#7B2FF7', ord: 4 },
-  { id: 'a-save', type: 'acc', kind: 'save', name: 'Oszczędności', color: '#F2B705', ord: 99 },
+  { id: 'a-save', type: 'acc', kind: 'save', name: 'Oszczędności', color: '#9A6A00', ord: 99 },
   ...['Wypłaty pracowników', 'Paliwo i dojazdy', 'Sprzęt', 'Reklama', 'Podatki i ZUS', 'Rachunki', 'Dla mnie', 'Inne']
     .map((name, i) => ({ id: 'c-' + (i + 1), type: 'cat', name, ord: i + 1 })),
 ].map(r => ({ ...r, t: 1, dev: '' }));
@@ -94,7 +94,7 @@ async function merge(incoming, { sent = new Map(), newRev, queue = false } = {})
 async function load() {
   if (!db) return;
   const all = await wrap(db.transaction('recs').objectStore('recs').getAll());
-  all.forEach(r => R.set(r.id, r));
+  all.forEach(r => R.set(r.id, r.color === '#F2B705' ? { ...r, color: '#9A6A00' } : r));
 }
 /** Wpis z pliku lub sieci: tylko znane pola i typy. */
 function clean(r) {
@@ -106,11 +106,11 @@ function clean(r) {
   if (r.type === 'tx') {
     if (!['in', 'out', 'move'].includes(r.kind) || !Number.isSafeInteger(r.amt) || r.amt <= 0 || !/^\d{4}-\d\d-\d\d$/.test(r.date)) return null;
     Object.assign(o, { kind: r.kind, amt: r.amt, date: r.date });
-    str('from', 60); str('to', 60); str('cat', 60); str('who', 80); str('note', 300); str('link', 60); int('made'); int('pct');
+    str('from', 60); str('to', 60); str('cat', 60); str('who', 80); str('note', 300); str('link', 60); int('made');
   } else {
     str('name', 60); int('ord');
     if (!o.name) return null;
-    if (r.type === 'acc') { o.kind = r.kind === 'save' ? 'save' : 'work'; o.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : COLORS[0]; int('pct'); int('goal'); int('start'); if (r.lock) o.lock = 1; if (r.arch) o.arch = 1; }
+    if (r.type === 'acc') { o.kind = r.kind === 'save' ? 'save' : 'work'; o.color = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : COLORS[0]; int('put'); int('goal'); int('start'); if (r.lock) o.lock = 1; if (r.arch) o.arch = 1; }
   }
   return o;
 }
@@ -238,14 +238,17 @@ function totals(list) {
 }
 
 /* ───────── Ekrany ───────── */
-const VIEWS = { mix: 'Mikser', hist: 'Historia', out: 'Wydatki', save: 'Oszczędności', set: 'Ustawienia' };
+const VIEWS = { mix: 'Pulpit', hist: 'Historia', out: 'Wydatki', save: 'Oszczędności', set: 'Ustawienia' };
 let view = 'mix', month = iso().slice(0, 7), stat = '', hist = { q: '', acc: '', kind: '', cat: '', n: 80 };
 const I = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const ICON = {
-  mix: I('<path d="M5 4v16M12 4v16M19 4v16"/><path class="f" d="M2.5 13h5v4h-5zM9.500 6h5v4h-5zM16.500 11h5v4h-5z"/>'),
+  mix: I('<path d="M4 10.500 12 4l8 6.500V20h-5v-6H9v6H4z"/>'),
+  kin: I('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  kout: I('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  kmove: I('<path d="M4 9h15l-4-4M20 15H5l4 4"/>'),
   hist: I('<path d="M4 6h16M4 12h16M4 18h10"/>'),
-  out: I('<path d="M4 5h16M4 12h11M4 19h6" stroke-width="4"/>'),
-  save: I('<circle cx="12" cy="12" r="8.500"/><circle class="f" cx="12" cy="12" r="3.500"/>'),
+  out: I('<path d="M5 20V10M12 20V4M19 20v-7"/>'),
+  save: I('<circle cx="12" cy="12" r="8.500"/><path d="M9 15.500h6M9 15.500l5-7H9"/>'),
   set: I('<path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   eye: I('<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle class="f" cx="12" cy="12" r="3"/>'),
@@ -260,10 +263,9 @@ function go(v) { view = v; hist.n = 80; render(); scrollTo(0, 0); $('#main').foc
 /** soft = odświeżenie z sieci; nie przerywa pisania w polu */
 function render(soft) {
   if (soft && $('#main').contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { stale = true; return; }
-  if (dragging) { stale = true; return; }
   stale = false;
   const tab = v => `<button data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${ICON[v]}<span>${VIEWS[v]}</span></button>`;
-  $('#nav').innerHTML = `<b class="brand">Mikser</b>${tab('mix')}${tab('hist')}<button class="add" data-form="in" aria-label="Dodaj operację">${ICON.plus}<span>Dodaj</span></button>${tab('out')}${tab('save')}${tab('set')}`;
+  $('#nav').innerHTML = `<b class="brand">Centrum oszczędności</b>${tab('mix')}${tab('hist')}<button class="add" data-form="in" aria-label="Dodaj operację">${ICON.plus}<span>Dodaj</span></button>${tab('out')}${tab('save')}${tab('set')}`;
   $('#top').innerHTML = `<h1>${VIEWS[view]}</h1><button id="sync" data-act="sync"></button>
     <button class="ico" data-act="hide" aria-label="${hidden ? 'Pokaż kwoty' : 'Ukryj kwoty'}" title="${hidden ? 'Pokaż kwoty' : 'Ukryj kwoty'}">${hidden ? ICON.eyeoff : ICON.eye}</button>
     <button class="ico gear" data-go="set" aria-label="Ustawienia">${ICON.set}</button>`;
@@ -271,7 +273,7 @@ function render(soft) {
   if (view === 'hist') paintHist();
   paintSync();
 }
-let stale = false, dragging = false;
+let stale = false;
 document.addEventListener('focusout', () => setTimeout(() => stale && render(true), 0));
 
 function paintSync() {
@@ -281,43 +283,35 @@ function paintSync() {
   el.title = sync.msg || T[sync.st];
 }
 
-/* Mikser: każda firma to kanał, wysokość suwaka to saldo */
+/* Pulpit: suma, konta, miesiąc, ostatnie operacje */
+const initials = n => n.trim().split(/\s+/).slice(0, 2).map(w => [...w][0]).join('').toLocaleUpperCase('pl');
 function vMix() {
-  const b = balances(), locked = accs('save').filter(a => a.lock), list = accs().filter(a => !a.lock), saves = list.filter(a => a.kind === 'save');
-  const total = sum([...b.values()], v => v), saved = sum(all('acc').filter(a => a.kind === 'save' && !a.lock), a => b.get(a.id)), safe = sum(all('acc').filter(a => a.lock), a => b.get(a.id));
-  const m = totals(txs().filter(x => x.date.startsWith(iso().slice(0, 7))));
-  const potSum = sum(saves, a => b.get(a.id)), many = saves.length > 1;
-  const max = Math.max(1, potSum, ...list.map(a => b.get(a.id)));
-  const chan = (a, all) => {
-    const v = all === true ? potSum : b.get(a.id), h = v > 0 ? Math.max(4, v / max * 100) : 0;
-    return `<div class="chan ${a.kind}${all === true ? ' agg' : ''}" style="--c:${a.color}">
-      <button class="cname" data-chan="${a.id}">${esc(a.name)}</button>
-      <div class="track" data-chan="${a.id}"><i style="height:${h}%"></i><button class="cap" style="bottom:${h}%" data-cap="${a.id}" data-h="${h}" aria-label="${esc(a.name)}: ${zl(v)}. Otwórz"></button></div>
-      <b class="${v < 0 ? 'neg' : ''}">${zl(Math.abs(v) >= 100000 ? Math.trunc(v / 100) * 100 : v)}</b>
-      <div class="pm"><button data-form="out" data-a="${a.id}" aria-label="Wypłać: ${esc(a.name)}">−</button><button data-form="in" data-a="${a.id}" aria-label="Wpłać: ${esc(a.name)}">+</button></div>
-    </div>`;
+  const b = balances(), firms = accs('work'), pots = accs('save'), free = pots.filter(a => !a.lock), locked = pots.filter(a => a.lock);
+  const total = sum([...b.values()], v => v), part = f => sum(all('acc').filter(f), a => b.get(a.id));
+  const saved = part(a => a.kind === 'save' && !a.lock), safe = part(a => a.kind === 'save' && a.lock);
+  const now = txs().filter(x => x.date.startsWith(iso().slice(0, 7))), m = totals(now), name = monthName(iso().slice(0, 7), { month: 'long' });
+  const line = a => {
+    const v = b.get(a.id), inn = sum(now, x => x.kind === 'in' && x.to === a.id ? x.amt : 0), miss = Math.max(0, (a.goal || 0) - v);
+    const sub = a.kind === 'work' ? (inn ? `W tym mies. +${zl(inn)}` : 'W tym mies. bez wpłat') : a.lock ? (miss ? `Do uzupełnienia ${zl(miss)}` : 'Nie ruszać') : a.goal ? (miss ? `Brakuje ${zl(miss)} do celu` : 'Cel osiągnięty') : 'Bez ustalonego celu';
+    return `<li class="acc"><button class="open" data-chan="${a.id}"><i class="ava" style="--c:${a.color}">${a.lock ? ICON.lock : esc(initials(a.name))}</i><span class="nm"><b>${esc(a.name)}</b><small>${sub}</small></span><strong class="bal ${v < 0 ? 'neg' : ''}">${zl(v)}</strong></button>
+      <span class="do"><button data-form="in" data-a="${a.id}" aria-label="Wpłać: ${esc(a.name)}">Wpłać</button><button data-form="out" data-a="${a.id}" aria-label="Wypłać: ${esc(a.name)}">Wypłać</button></span></li>`;
   };
-  const last = txs().slice(0, 6);
-  return `<section class="sum"><div><span>Masz razem</span><strong class="${total < 0 ? 'neg' : ''}">${zl(total)}</strong></div>
-      <p>Z tego <b>${zl(saved)}</b> to oszczędności, ${safe ? `<b>${zl(safe)}</b> jest nietykalne, ` : ''}a <b>${zl(total - saved - safe)}</b> jest w firmach.</p></section>
-    <section class="deck"><div class="chans">${list.filter(a => a.kind === 'work').map(a => chan(a)).join('')}
-      <button class="chan new" data-acc="work">${ICON.plus}<span>Dodaj firmę</span></button></div>
-      <div class="master ${many ? 'many' : ''}">${many ? chan({ ...saves[0], name: 'Oszczędności' }, true) : ''}${saves.map(a => chan(a)).join('')}</div></section>
-    ${locked.length ? `<ul class="safe">${locked.map(a => { const v = b.get(a.id), miss = Math.max(0, (a.goal || 0) - v); return `<li style="--c:${a.color}"><button data-chan="${a.id}">${ICON.lock}<span><b>${esc(a.name)}</b><small>${miss ? `Do uzupełnienia ${zl(miss)}` : 'Nie ruszać'}</small></span><strong>${zl(v)}</strong></button></li>`; }).join('')}</ul>` : ''}
-    <p class="hint">Pociągnij suwak firmy w dół, żeby odłożyć część na oszczędności.</p>
-    <div class="quick"><button data-form="in">Wpłata</button><button data-form="out">Wypłata</button><button data-form="move">Przenieś</button></div>
-    <section><h2>${monthName(iso().slice(0, 7), { month: 'long' }).replace(/^./, c => c.toUpperCase())}</h2>
-      <dl class="tri"><div><dt>Przyszło</dt><dd>${zl(m.in)}</dd></div><div><dt>Wydane</dt><dd>${zl(m.out)}</dd></div><div><dt>Odłożone</dt><dd class="${m.saved < 0 ? 'neg' : ''}">${zl(m.saved)}</dd></div></dl></section>
-    <section><h2>Ostatnie operacje</h2>${last.length ? `<ul class="ops">${last.map(x => row(x, true)).join('')}</ul><button class="link" data-go="hist">Zobacz całą historię</button>`
-      : `<div class="empty"><p>Dodaj pierwszą wpłatę, a suwaki ruszą w górę.</p><button class="main" data-form="in">Dodaj wpłatę</button></div>`}</section>`;
+  const block = (title, list, tot, add) => list.length ? `<section class="card"><header><h2>${title}</h2><b>${zl(tot)}</b></header><ul>${list.map(line).join('')}</ul>${add}</section>` : '';
+  const last = txs().slice(0, 7);
+  return `<section class="total"><p>Masz razem</p><strong class="${total < 0 ? 'neg' : ''}">${zl(total)}</strong>
+      <div class="acts"><button class="main" data-form="in">Wpłać</button><button data-form="out">Wypłać</button><button data-form="move">Przenieś</button></div></section>
+    <div class="cols2"><div>${block('Firmy', firms, total - saved - safe, '<button class="addrow" data-acc="work">Dodaj firmę</button>')}
+      ${block('Oszczędności', free, saved, '<button class="addrow" data-acc="save">Dodaj cel</button>')}${block('Nietykalne', locked, safe, '')}</div>
+    <div><section class="card"><header><h2>${name.replace(/^./, c => c.toUpperCase())}</h2></header><dl class="tri"><div><dt>Przyszło</dt><dd>${zl(m.in)}</dd></div><div><dt>Wydane</dt><dd>${zl(m.out)}</dd></div><div><dt>Odłożone</dt><dd class="${m.saved < 0 ? 'neg' : ''}">${zl(m.saved)}</dd></div></dl></section>
+      <section class="card"><header><h2>Ostatnie operacje</h2>${last.length ? '<button class="link" data-go="hist">Cała historia</button>' : ''}</header>${last.length ? `<ul class="ops">${last.map(x => row(x, true)).join('')}</ul>`
+      : '<div class="empty"><p>Nie ma jeszcze żadnej operacji. Zacznij od pierwszej wpłaty.</p></div>'}</section></div></div>`;
 }
 
 function row(x, withDate) {
   const who = x.who ? `, ${esc(x.who)}` : '', d = withDate ? relDay(x.date) + (x.note ? ': ' : '') : '';
   const t = x.kind === 'in' ? `Wpłata, ${esc(accName(x.to))}` : x.kind === 'out' ? `${esc(catName(x.cat))}${who}` : `${esc(accName(x.from))} na ${esc(accName(x.to))}`;
-  const s = [d + esc(x.note || ''), x.kind === 'out' ? 'z: ' + esc(accName(x.from)) : '', x.link ? 'odłożone automatycznie' : ''].filter(Boolean).join(', ');
-  const c = accColor(x.kind === 'in' ? x.to : x.from);
-  return `<li><button data-edit="${x.id}"><i style="--c:${c};--d:${x.kind === 'move' ? accColor(x.to) : c}"></i><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><em class="${x.kind}">${hidden ? '' : x.kind === 'in' ? '+' : x.kind === 'out' ? '−' : ''}${zl(x.amt)}</em></button></li>`;
+  const s = [d + esc(x.note || ''), x.kind === 'out' ? 'z: ' + esc(accName(x.from)) : '', x.link ? 'odłożone z wpłaty' : ''].filter(Boolean).join(', ');
+  return `<li><button data-edit="${x.id}"><i class="${x.kind}">${ICON['k' + x.kind]}</i><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><em class="${x.kind}">${hidden ? '' : x.kind === 'in' ? '+' : x.kind === 'out' ? '−' : ''}${zl(x.amt)}</em></button></li>`;
 }
 function relDay(s) {
   const n = Math.round((day(iso()) - day(s)) / 864e5);
@@ -382,7 +376,7 @@ function vSet() {
   return `<section class="set"><h2>Synchronizacja</h2>${window.MIKSER?.demo ? '<p>To tylko podgląd z przykładowymi danymi. Nic się tu nie zapisuje.</p>' : !db ? '<p>Ta przeglądarka nie pozwala zapisywać danych, więc synchronizacja jest tu wyłączona.</p>' : conn
     ? `<p>${sync.msg ? esc(sync.msg) : 'Włączona. Zmiany z innych urządzeń pojawiają się same.'}</p><div class="btns"><button data-act="sync">Synchronizuj teraz</button><button data-act="link">Podłącz kolejne urządzenie</button><button data-act="logout">Wyloguj to urządzenie</button></div>`
     : `<p>Dane są teraz tylko na tym urządzeniu. Połącz je ze skrytką, żeby mieć to samo na telefonie i komputerze.</p><button class="main" data-act="connect">Włącz synchronizację</button>`}</section>
-  <section class="set"><h2>Firmy i oszczędności</h2><ul class="edit">${accs('', 1).map(a => `<li><i class="dot" style="--c:${a.color}"></i><span>${esc(a.name)}${a.arch ? ' (schowana)' : ''}${a.pct ? `<small>${a.pct}% każdej wpłaty idzie na oszczędności</small>` : ''}</span><button class="link" data-acc="${a.id}">Zmień</button></li>`).join('')}</ul><div class="btns"><button data-acc="work">Dodaj firmę</button><button data-acc="save">Dodaj cel</button></div></section>
+  <section class="set"><h2>Firmy i oszczędności</h2><ul class="edit">${accs('', 1).map(a => `<li><i class="dot" style="--c:${a.color}"></i><span>${esc(a.name)}${a.arch ? ' (schowana)' : ''}${a.put ? `<small>Podpowiadam ${zl(a.put)} do odłożenia z każdej wpłaty</small>` : ''}</span><button class="link" data-acc="${a.id}">Zmień</button></li>`).join('')}</ul><div class="btns"><button data-acc="work">Dodaj firmę</button><button data-acc="save">Dodaj cel</button></div></section>
   <section class="set"><h2>Na co wydajesz</h2><ul class="edit">${cats().map(c => `<li><span>${esc(c.name)}</span><button class="link" data-cat="${c.id}">Zmień</button></li>`).join('')}</ul><div class="btns"><button data-cat="">Dodaj kategorię</button></div></section>
   <section class="set"><h2>Wygląd</h2><select data-theme-pick aria-label="Wygląd">${opt('', 'Taki jak w telefonie', theme)}${opt('light', 'Jasny', theme)}${opt('dark', 'Ciemny', theme)}</select></section>
   <section class="set"><h2>Kopia i eksport</h2><p>Kopia zawiera wszystko i nie jest zaszyfrowana, więc trzymaj ją w bezpiecznym miejscu.</p><div class="btns"><button data-act="backup">Pobierz kopię</button><button data-act="restore">Wczytaj kopię</button><button data-act="csv">Pobierz do Excela (CSV)</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
@@ -415,7 +409,7 @@ function editForm(id) {
   let x = live(id); if (!x) return;
   if (x.link && live(x.link)) x = live(x.link);
   const part = all('tx').find(y => y.link === x.id);
-  F = { kind: x.kind, amt: x.amt, a: x.kind === 'in' ? x.to : x.from, to: x.to, cat: x.cat || '', who: x.who || '', note: x.note || '', date: x.date, edit: x, part, pct: x.kind === 'in' ? (part ? part.pct || Math.round(part.amt / x.amt * 100) : 0) : undefined, pot: part?.to };
+  F = { kind: x.kind, amt: x.amt, a: x.kind === 'in' ? x.to : x.from, to: x.to, cat: x.cat || '', who: x.who || '', note: x.note || '', date: x.date, edit: x, part, cut: x.kind === 'in' ? part?.amt || 0 : undefined, pot: part?.to };
   drawForm();
 }
 function drawForm() {
@@ -426,24 +420,24 @@ function drawForm() {
   openSheet(`<form method="dialog" data-f="tx" novalidate>${head(F.edit ? 'Popraw operację' : 'Nowa operacja')}
     <div class="seg" role="radiogroup" aria-label="Rodzaj">${tab('in', 'Wpłata')}${tab('out', 'Wypłata')}${tab('move', 'Przenieś')}</div>
     <label class="amt"><span>Kwota</span><input name="amt" inputmode="decimal" autocomplete="off" placeholder="0" value="${forInput(F.amt)}"><b>zł</b></label>
-    ${k === 'move' ? `<div class="fader"><input type="range" name="fade" min="0" max="1000" value="0" aria-label="Jaką część przenieść"><div class="pcts">${[10, 20, 50, 100].map(p => `<button type="button" data-p="${p}">${p === 100 ? 'Wszystko' : p + '%'}</button>`).join('')}</div></div>` : ''}
+    ${k === 'move' ? `<div class="fader"><input type="range" name="fade" min="0" max="1000" value="0" aria-label="Ile przenieść"><div class="pcts">${[100, 200, 500, 0].map(p => `<button type="button" data-p="${p}">${p ? p + ' zł' : 'Wszystko'}</button>`).join('')}</div></div>` : ''}
     <fieldset><legend>${{ in: 'Skąd pieniądze', out: 'Z czego płacisz', move: 'Skąd' }[k]}</legend>${chips('a', any, F.a)}</fieldset>
     ${k === 'move' ? `<fieldset><legend>Dokąd</legend>${chips('to', any, F.to)}</fieldset>` : ''}
-    ${k === 'in' && saves.length ? `<div class="auto"><label>Od razu odłóż <input name="pct" inputmode="numeric" maxlength="3" autocomplete="off"> %</label><select name="pot" aria-label="Gdzie odłożyć">${saves.map(s => opt(s.id, 'na: ' + s.name, F.pot || saves[0].id)).join('')}</select><small></small></div>` : ''}
+    ${k === 'in' && saves.length ? `<div class="auto"><label>Od razu odłóż <input name="cut" inputmode="decimal" autocomplete="off" placeholder="0"> zł</label><select name="pot" aria-label="Gdzie odłożyć">${saves.map(s => opt(s.id, 'na: ' + s.name, F.pot || saves[0].id)).join('')}</select><small></small></div>` : ''}
     ${k === 'out' ? `<fieldset><legend>Na co</legend>${chips('cat', cats(), F.cat)}</fieldset><label class="fld"><span>Komu (nieobowiązkowe)</span><input name="who" maxlength="80" list="ppl" autocomplete="off" value="${esc(F.who)}" placeholder="np. imię pracownika"><datalist id="ppl">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>` : ''}
     <div class="two"><label class="fld"><span>Data</span><input type="date" name="date" value="${F.date}" required></label><label class="fld"><span>Notatka</span><input name="note" maxlength="300" autocomplete="off" value="${esc(F.note)}"></label></div>
     <p class="warn" role="alert"></p>
     <div class="btns end">${F.edit ? '<button type="button" class="del" data-act="deltx">Usuń</button>' : ''}<button class="main">${F.edit ? 'Zapisz zmiany' : { in: 'Wpłać', out: 'Wypłać', move: 'Przenieś' }[k]}</button></div></form>`);
-  setPct(); liveForm();
+  setCut(); liveForm();
 }
 const fld = n => $(`[name=${n}]`, sheet), val = n => (sheet.querySelector(`[name=${n}]:checked`) || fld(n))?.value ?? '';
 function readForm() {
   F.amt = parseMoney(val('amt')); F.a = sheet.querySelector('[name=a]:checked')?.value; F.date = val('date'); F.note = val('note').trim();
   if (fld('to')) F.to = sheet.querySelector('[name=to]:checked')?.value;
   if (fld('cat')) { F.cat = sheet.querySelector('[name=cat]:checked')?.value || ''; F.who = val('who').trim(); }
-  if (fld('pct')) { F.pct = clamp(parseInt(val('pct'), 10) || 0, 0, 100); F.pot = val('pot'); }
+  if (fld('cut')) { F.cut = parseMoney(val('cut')); F.pot = val('pot'); }
 }
-function setPct() { if (fld('pct')) fld('pct').value = F.pct ?? live(F.a)?.pct ?? 0; }
+function setCut() { if (fld('cut')) fld('cut').value = forInput(F.cut ?? live(F.a)?.put); }
 /** ile jest na koncie bez edytowanej właśnie operacji */
 function avail(id) {
   let v = balances().get(id) || 0;
@@ -459,7 +453,7 @@ function liveForm(from) {
   if (lk) w.textContent = `„${accName(F.a)}” to nietykalne pieniądze. ` + w.textContent;
   const r = fld('fade');
   if (r) { r.disabled = v <= 0; if (from !== 'fade') r.value = v > 0 ? clamp(F.amt / v * 1000, 0, 1000) : 0; r.style.setProperty('--p', r.value / 10 + '%'); r.style.setProperty('--c', accColor(F.a)); r.style.setProperty('--d', accColor(F.to)); }
-  const s = $('.auto small', sheet); if (s) s.textContent = F.pct && F.amt ? `Odłożysz ${zl(Math.round(F.amt * F.pct / 100))}, zostanie ${zl(F.amt - Math.round(F.amt * F.pct / 100))}.` : '';
+  const s = $('.auto small', sheet); if (s) s.textContent = !F.cut || !F.amt ? '' : F.cut > F.amt ? 'To więcej niż cała wpłata.' : `Na ${accName(F.a)} zostanie ${zl(F.amt - F.cut)}.`;
 }
 function bad(msg, name) { const w = $('.warn', sheet); w.textContent = msg; w.classList.add('bad'); if (name) fld(name)?.focus(); }
 
@@ -468,6 +462,9 @@ function submitTx() {
   if (!F.amt) return bad('Wpisz kwotę, np. 250 albo 99,50.', 'amt');
   if (!F.a) return bad('Wybierz firmę.');
   if (!/^\d{4}-\d\d-\d\d$/.test(F.date)) return bad('Wybierz datę.', 'date');
+  if (F.kind === 'in' && fld('cut') && !F.cut && /[^0\s,.]/.test(val('cut'))) return bad('Wpisz, ile złotych odłożyć, np. 400.', 'cut');
+  if (F.kind === 'in' && F.cut > F.amt) return bad('Nie możesz odłożyć więcej, niż wpłacasz.', 'cut');
+  if (F.kind === 'in' && F.cut && F.pot === F.a) return bad('Wpłacasz już prosto do tego miejsca, więc nie ma czego odkładać. Wpisz 0.', 'cut');
   if (F.kind === 'move' && (!F.to || F.to === F.a)) return bad('Wybierz dwa różne miejsca.');
   if (F.kind === 'out' && !F.cat) return bad('Wybierz, na co poszły pieniądze.');
   if (F.kind !== 'in' && live(F.a)?.lock && !F.edit && F.sure !== F.a) { F.sure = F.a; $('button.main', sheet).textContent = 'Tak, ruszam nietykalne'; return bad(`Na pewno? „${accName(F.a)}” to pieniądze, których miałeś nie ruszać.`); }
@@ -477,8 +474,8 @@ function submitTx() {
   if (F.kind === 'in') x.to = F.a; else x.from = F.a;
   if (F.kind === 'move') x.to = F.to;
   if (F.kind === 'out') { x.cat = F.cat; if (F.who) x.who = F.who; }
-  const recs = [x], cut = F.kind === 'in' && F.pct && F.pot && F.pot !== F.a ? Math.round(F.amt * F.pct / 100) : 0;
-  if (cut) recs.push({ id: F.part?.id || uid(), type: 'tx', kind: 'move', amt: cut, from: F.a, to: F.pot, date: F.date, made: made + 1, link: id, pct: F.pct });
+  const recs = [x], cut = F.kind === 'in' && F.pot ? F.cut || 0 : 0;
+  if (cut) recs.push({ id: F.part?.id || uid(), type: 'tx', kind: 'move', amt: cut, from: F.a, to: F.pot, date: F.date, made: made + 1, link: id });
   else if (F.part) recs.push({ id: F.part.id, type: 'tx', del: 1 });
   const msg = F.edit ? 'Zapisano zmiany.' : F.kind === 'in' ? `Wpłacono ${zl(F.amt)}${cut ? `, z tego ${zl(cut)} odłożone` : ''}.` : F.kind === 'out' ? `Wypłacono ${zl(F.amt)}.` : `Przeniesiono ${zl(F.amt)}.`;
   const back = [F.edit, F.part].filter(Boolean), fresh = recs.filter(r => !back.some(o => o.id === r.id));
@@ -496,7 +493,7 @@ function chanSheet(id) {
   openSheet(`<div class="chsheet" style="--c:${a.color}">${head(esc(a.name))}<strong>${zl(balances().get(id))}</strong>
     <div class="quick"><button data-form="in" data-a="${id}">Wpłać</button><button data-form="out" data-a="${id}">Wypłać</button><button data-form="move" data-a="${id}">Przenieś</button></div>
     ${list.length ? `<ul class="ops">${list.slice(0, 15).map(x => row(x, true)).join('')}</ul>` : '<div class="empty"><p>Nie ma tu jeszcze żadnej operacji.</p></div>'}
-    <div class="btns end"><button data-acc="${id}">Zmień nazwę, kolor i procent</button>${list.length > 15 ? `<button data-tohist="acc" data-v="${id}">Cała historia</button>` : ''}</div></div>`);
+    <div class="btns end"><button data-acc="${id}">Zmień nazwę i kolor</button>${list.length > 15 ? `<button data-tohist="acc" data-v="${id}">Cała historia</button>` : ''}</div></div>`);
 }
 function accForm(arg) {
   const a = live(arg), kind = a?.kind || arg, used = a && (a.start > 0 || all('tx').some(x => x.from === a.id || x.to === a.id));
@@ -504,14 +501,14 @@ function accForm(arg) {
   openSheet(`<form method="dialog" data-f="acc" novalidate>${head(a ? 'Zmień: ' + esc(a.name) : kind === 'save' ? 'Nowy cel' : 'Nowa firma lub praca')}
     <label class="fld"><span>Nazwa</span><input name="name" maxlength="40" autocomplete="off" value="${esc(a?.name || '')}"></label>
     ${kind === 'save' ? `<label class="fld"><span>Ile chcesz uzbierać (nieobowiązkowe)</span><input name="goal" inputmode="decimal" autocomplete="off" value="${forInput(a?.goal)}" placeholder="np. 10 000"></label><label class="fld"><span>Ile było tam na początku (nie liczy się jako zarobek)</span><input name="start" inputmode="decimal" autocomplete="off" value="${forInput(a?.start)}" placeholder="0"></label><label class="chk"><input type="checkbox" name="lock" ${a?.lock ? 'checked' : ''}><span>Nietykalne: ostrzegaj, zanim coś stąd wypłacę</span></label>`
-      : `<label class="fld"><span>Ile procent każdej wpłaty odkładać</span><input name="pct" inputmode="numeric" maxlength="3" autocomplete="off" value="${a?.pct || 0}"></label>`}
+      : `<label class="fld"><span>Ile złotych podpowiadać do odłożenia (nieobowiązkowe)</span><input name="put" inputmode="decimal" autocomplete="off" value="${forInput(a?.put)}" placeholder="np. 400"></label>`}
     <fieldset><legend>Kolor</legend><div class="cols">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''} aria-label="Kolor ${c}"><i style="background:${c}"></i></label>`).join('')}</div></fieldset>
     <p class="warn" role="alert"></p><div class="btns end">${a ? `<button type="button" class="del" data-act="dropacc">${a.arch ? 'Przywróć' : used ? 'Schowaj' : 'Usuń'}</button>` : ''}<button class="main">Zapisz</button></div></form>`);
-  $('.warn', sheet).textContent = used && !a.arch ? 'Schowana firma znika z miksera, ale jej historia i pieniądze zostają.' : '';
+  $('.warn', sheet).textContent = used && !a.arch ? 'Schowana firma znika z pulpitu, ale jej historia i pieniądze zostają.' : '';
   onOk = () => {
     const name = val('name').trim(); if (!name) return bad('Wpisz nazwę.', 'name');
     const r = { ...(a || { id: uid(), type: 'acc', kind, ord: Math.max(0, ...accs(kind, 1).map(x => x.ord || 0)) + 1 }), name, color: val('color') };
-    if (kind === 'save') { r.goal = parseMoney(val('goal')); if (val('goal').trim() && !r.goal) return bad('Wpisz kwotę, np. 10 000.', 'goal'); r.start = parseMoney(val('start')); if (!r.start && /[1-9]/.test(val('start'))) return bad('Wpisz kwotę, np. 5 475.', 'start'); r.lock = fld('lock').checked ? 1 : 0; } else r.pct = clamp(parseInt(val('pct'), 10) || 0, 0, 100);
+    if (kind === 'save') { r.goal = parseMoney(val('goal')); if (val('goal').trim() && !r.goal) return bad('Wpisz kwotę, np. 10 000.', 'goal'); r.start = parseMoney(val('start')); if (!r.start && /[1-9]/.test(val('start'))) return bad('Wpisz kwotę, np. 5 475.', 'start'); r.lock = fld('lock').checked ? 1 : 0; } else r.put = parseMoney(val('put'));
     closeSheet(); save(r); toast(`Zapisano: ${name}.`);
   };
   sheet.dataset.acc = a?.id || '';
@@ -545,8 +542,8 @@ function connectForm(url = '') {
 function passForm(url, m) {
   const fresh = !m.ready;
   openSheet(`<form method="dialog" data-f="pass" novalidate>${head(fresh ? 'Ustaw hasło' : 'Wpisz hasło')}
-    <p>${fresh ? 'Tym hasłem otworzysz Miksera na innych urządzeniach. Zapisz je w bezpiecznym miejscu, bo nie da się go odzyskać ani zresetować.' : 'To samo, które ustawiłeś na pierwszym urządzeniu.'}</p>
-    <input type="text" name="username" autocomplete="username" value="mikser" hidden>
+    <p>${fresh ? 'Tym hasłem otworzysz aplikację na innych urządzeniach. Zapisz je w bezpiecznym miejscu, bo nie da się go odzyskać ani zresetować.' : 'To samo, które ustawiłeś na pierwszym urządzeniu.'}</p>
+    <input type="text" name="username" autocomplete="username" value="centrum" hidden>
     <label class="fld"><span>Hasło</span><input name="p1" type="password" autocomplete="${fresh ? 'new-password' : 'current-password'}"></label>
     ${fresh ? '<label class="fld"><span>Powtórz hasło</span><input name="p2" type="password" autocomplete="new-password"></label>' : ''}
     <p class="warn" role="alert"></p><div class="btns end"><button class="main">${fresh ? 'Ustaw hasło i połącz' : 'Połącz'}</button></div></form>`);
@@ -578,14 +575,14 @@ function csv() {
   const q = s => { s = String(s ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const n = { in: 'Wpłata', out: 'Wypłata', move: 'Przeniesienie' };
   const rows = txs().map(x => [x.date, n[x.kind], (x.amt / 100).toFixed(2).replace('.', ','), q(x.from && accName(x.from)), q(x.to && accName(x.to)), q(x.cat && catName(x.cat)), q(x.who), q(x.note)].join(';'));
-  download(`mikser-${iso()}.csv`, 'text/csv', '\ufeff' + ['Data;Rodzaj;Kwota;Z;Do;Na co;Komu;Notatka', ...rows].join('\r\n'));
+  download(`centrum-${iso()}.csv`, 'text/csv', '\ufeff' + ['Data;Rodzaj;Kwota;Z;Do;Na co;Komu;Notatka', ...rows].join('\r\n'));
 }
 async function restore(file) {
   try {
     const j = JSON.parse(await file.text()); if (j.app !== 'mikser' || !Array.isArray(j.recs)) throw 0;
     const n = await merge(j.recs.map(clean).filter(Boolean), { queue: true }); render(); syncSoon();
     toast(n ? `Wczytano wpisy z kopii: ${n}.` : 'Wszystko z tej kopii już tu jest.');
-  } catch { toast('To nie jest plik kopii z Miksera.'); }
+  } catch { toast('To nie jest plik kopii z tej aplikacji.'); }
 }
 
 /* ───────── Obsługa kliknięć ───────── */
@@ -596,7 +593,7 @@ const ACT = {
   more: () => { hist.n += 200; paintHist(); },
   sync: () => { if (!conn) return db ? connectForm() : toast('Ta przeglądarka nie pozwala zapisywać danych.'); if (sync.msg) toast(sync.msg); fails = 0; syncSoon(); },
   link: async () => { const u = `${location.href.split(/[?#]/)[0]}#polacz=${encodeURIComponent(conn.url)}`; try { await navigator.clipboard.writeText(u); toast('Skopiowano link. Otwórz go na drugim urządzeniu i wpisz hasło.'); } catch { ask('Link dla drugiego urządzenia', u, 'Gotowe', () => {}); } },
-  backup: () => download(`mikser-kopia-${iso()}.json`, 'application/json', JSON.stringify({ app: 'mikser', v: 1, recs: [...R.values()] })),
+  backup: () => download(`centrum-kopia-${iso()}.json`, 'application/json', JSON.stringify({ app: 'mikser', v: 1, recs: [...R.values()] })),
   restore: () => $('#file').click(),
   logout: async () => {
     const n = await waiting();
@@ -614,13 +611,11 @@ document.addEventListener('click', e => {
   else if (d.edit) editForm(d.edit);
   else if (d.acc !== undefined) accForm(d.acc);
   else if (d.cat !== undefined) catForm(d.cat);
-  else if ((d.cap || d.chan) && b.closest('.agg')) go('save');
-  else if (d.cap) { if (!capMoved) chanSheet(d.cap); }
   else if (d.chan) chanSheet(d.chan);
   else if (d.month) { month = addMonths(month, Number(d.month)); render(); }
   else if (d.setmonth) { month = d.setmonth; render(); }
   else if (d.tohist) { closeSheet(); hist = { q: '', acc: '', kind: '', cat: '', n: 80, [d.tohist]: d.v }; go('hist'); }
-  else if (d.p) { readForm(); fld('amt').value = forInput(Math.round(Math.max(0, avail(F.a)) * d.p / 100)); liveForm(); }
+  else if (d.p) { readForm(); fld('amt').value = forInput(Number(d.p) * 100 || Math.max(0, avail(F.a))); liveForm(); }
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.f === 'tx') submitTx(); else if (e.target.dataset.f === 'ask') { const f = onOk; closeSheet(); f(); } else onOk?.(); });
 document.addEventListener('input', e => {
@@ -631,35 +626,16 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.name === 'kind') { readForm(); F.kind = t.value; if (F.kind === 'move' && (!F.to || F.to === F.a)) F.to = accs().find(a => a.id !== F.a)?.id; F.pct = undefined; drawForm(); }
-  else if (t.name === 'a' && F && !F.edit && fld('pct')) { F.pct = undefined; setPct(); liveForm(); }
+  if (t.name === 'kind') { readForm(); F.kind = t.value; if (F.kind === 'move' && (!F.to || F.to === F.a)) F.to = accs().find(a => a.id !== F.a)?.id; F.cut = undefined; drawForm(); }
+  else if (t.name === 'a' && F && !F.edit && fld('cut')) { F.cut = undefined; setCut(); liveForm(); }
   else if (t.dataset.stat !== undefined) { stat = t.value; render(); }
   else if (t.dataset.themePick !== undefined) { setTheme(t.value); kvSet('theme', t.value); }
   else if (t.id === 'file' && t.files[0]) { restore(t.files[0]); t.value = ''; }
 });
 function setTheme(v) { if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; paintTheme(); }
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
-function paintTheme() { const v = document.documentElement.dataset.theme; $('meta[name=theme-color]').content = (v ? v === 'dark' : darkMq.matches) ? '#1B2530' : '#DCE1E5'; }
+function paintTheme() { const v = document.documentElement.dataset.theme; $('meta[name=theme-color]').content = (v ? v === 'dark' : darkMq.matches) ? '#101714' : '#F4F6F5'; }
 darkMq.addEventListener('change', paintTheme);
-
-/* Przeciąganie suwaka firmy w dół = odkładanie */
-let capMoved = false;
-document.addEventListener('pointerdown', e => {
-  const cap = e.target.closest?.('.cap'); capMoved = false; if (!cap) return;
-  const id = cap.dataset.cap, a = live(id), pot = accs('save')[0], bal = balances().get(id) || 0;
-  if (!a || a.kind !== 'work' || !pot || bal <= 0) return;
-  const track = cap.parentElement, fill = $('i', track), h0 = Number(cap.dataset.h), H = track.clientHeight, y0 = e.clientY, step = bal > 100000 ? 5000 : 100;
-  let amt = 0; cap.setPointerCapture(e.pointerId); dragging = true;
-  const tip = document.createElement('output'); tip.className = 'tip';
-  const move = ev => {
-    if (Math.abs(ev.clientY - y0) < 5 && !capMoved) return; capMoved = true;
-    const h = clamp(h0 - (ev.clientY - y0) / H * 100, 0, h0), part = 1 - h / h0;
-    amt = part >= .995 ? bal : Math.min(bal, Math.round(bal * part / step) * step);
-    cap.style.bottom = fill.style.height = h + '%'; tip.textContent = 'Odłóż ' + zl(amt); if (!tip.isConnected) cap.append(tip);
-  };
-  const end = ev => { cap.removeEventListener('pointermove', move); cap.removeEventListener('pointerup', end); cap.removeEventListener('pointercancel', end); dragging = false; tip.remove(); cap.style.bottom = fill.style.height = h0 + '%'; if (ev.type === 'pointerup' && amt > 0) openForm('move', { a: id, to: pot.id, amt }); if (stale) render(true); };
-  cap.addEventListener('pointermove', move); cap.addEventListener('pointerup', end); cap.addEventListener('pointercancel', end);
-});
 
 /* ───────── Start ───────── */
 (async () => {
@@ -673,7 +649,7 @@ document.addEventListener('pointerdown', e => {
     hidden = !!await kvGet('hidden'); setTheme(await kvGet('theme') || '');
     conn = await kvGet('conn') || null;
     navigator.storage?.persist?.();
-  } catch (e) { console.warn(e); db = null; toast('Ta przeglądarka nie zapisuje danych. Otwórz Miksera w zwykłym oknie, nie prywatnym.'); }
+  } catch (e) { console.warn(e); db = null; toast('Ta przeglądarka nie zapisuje danych. Otwórz ją w zwykłym oknie, nie prywatnym.'); }
   if (conn) sync.st = 'busy';
   render();
   const link = location.hash.match(/^#polacz=(.+)/), act = new URLSearchParams(location.search).get('do');
