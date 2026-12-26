@@ -63,6 +63,24 @@ main>section{margin-top:32px}main>section>h2{margin-bottom:12px}
 .tri div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0}
 .tri dt{color:var(--mute)}.tri dd{margin:0;font-size:18px;font-weight:600;white-space:nowrap}
 
+/* do oddania, podpowiedź */
+.owe .acc{min-height:68px}.pay{min-height:44px;padding:0 15px;border-radius:9px;background:var(--pri);color:var(--priink);font-weight:600}
+.owe>header>b{color:var(--ink)}
+.tipbar{display:flex;align-items:center;gap:14px;width:100%;background:var(--tint);color:var(--ink);border-radius:14px;padding:12px 16px;margin-bottom:16px;min-height:64px}
+.tipbar svg{color:var(--pri)}.tipbar b{display:block;font-weight:600}.tipbar small{color:var(--mute);font-size:14px}
+.total .link{display:block;min-height:36px}
+
+/* blokada */
+.locked #nav,.locked #top{display:none}
+.locked #page{grid-column:1/-1;padding-bottom:24px}
+.lock{min-height:calc(100dvh - 60px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px}
+.lk{width:60px;height:60px;border-radius:50%;background:var(--tint);color:var(--pri);display:grid;place-items:center;margin-bottom:8px}
+.lock p{color:var(--mute);min-height:24px}
+.dots{display:flex;gap:18px;margin:18px 0 24px}.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--edge)}.dots .on{background:var(--pri);border-color:var(--pri)}
+.keys{display:grid;grid-template-columns:repeat(3,76px);gap:14px 20px;margin-bottom:14px}
+.keys button{height:76px;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:28px;font-weight:600;display:grid;place-items:center}
+.keys button:active{background:var(--tint)}.keys [data-key=x]{background:none;border:0}
+
 /* operacje */
 .ops li{border-top:1px solid var(--line)}
 .ops button{display:flex;align-items:center;gap:12px;width:100%;min-height:66px;padding:9px 0}
@@ -147,6 +165,7 @@ fieldset{border:0;padding:0;min-width:0}legend,.fld span{color:var(--mute);font-
 #toast{position:fixed;z-index:20;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));margin:auto;max-width:460px;background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 18px;min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:16px;opacity:0;visibility:hidden;transform:translateY(12px);transition:.2s}
 #toast.on{opacity:1;visibility:visible;transform:none}#toast button{font-weight:600;text-decoration:underline;min-height:44px}
 
+@media (max-width:480px){#top:has([data-act=lock]) #sync{font-size:0;gap:0;min-width:36px;justify-content:center}#top:has([data-act=lock]){gap:0}}
 @media (min-width:640px){
   dialog{width:540px;margin:auto;border-radius:18px}
   .statbar{grid-template-columns:320px 260px;justify-content:space-between}

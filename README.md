@@ -38,7 +38,7 @@ Od razu otwórz aplikację i ustaw hasło (co najmniej 10 znaków). Na kolejnych
 - Otwarta aplikacja sprawdza nowe dane co kilka sekund, a gdy jej nie używasz, co ok. 20 sekund. Zamknięta nadrabia wszystko po otwarciu.
 - Gdy ta sama operacja zostanie zmieniona na dwóch urządzeniach, zostaje późniejsza wersja. Różne operacje zawsze się łączą.
 - Dane są szyfrowane na urządzeniu (AES-256-GCM, klucz z hasła przez PBKDF2). W arkuszu Google leżą tylko zaszyfrowane wiersze. Nie edytuj ich.
-- Na samym urządzeniu dane nie są zaszyfrowane hasłem, dlatego miej blokadę ekranu.
+- PIN (4 cyfry) blokuje ekran po 10 minutach. To zasłona, a nie szyfrowanie danych na urządzeniu, dlatego miej też blokadę telefonu i komputera.
 - Co jakiś czas pobierz kopię: **Ustawienia → Pobierz kopię**.
 
 ## Pliki

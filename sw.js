@@ -1,5 +1,5 @@
 // Pliki aplikacji: najpierw sieć (świeża wersja), a bez zasięgu kopia z urządzenia.
-const CACHE = 'mikser-v5';
+const CACHE = 'mikser-v6';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'fonts/inter-400.woff', 'fonts/inter-600.woff', 'fonts/inter-800.woff'];

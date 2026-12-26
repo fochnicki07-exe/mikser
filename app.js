@@ -98,11 +98,12 @@ async function load() {
 }
 /** Wpis z pliku lub sieci: tylko znane pola i typy. */
 function clean(r) {
-  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,60}$/.test(r.id) || !(r.t > 0) || !['acc', 'cat', 'tx'].includes(r.type)) return null;
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,60}$/.test(r.id) || !(r.t > 0) || !['acc', 'cat', 'tx', 'pin'].includes(r.type)) return null;
   const o = { id: r.id, type: r.type, t: Number(r.t), dev: String(r.dev || '').slice(0, 40) };
   if (r.del) return { ...o, del: 1 };
   const str = (k, n) => { if (r[k]) o[k] = String(r[k]).slice(0, n); };
   const int = k => { if (Number.isSafeInteger(r[k]) && r[k] >= 0) o[k] = r[k]; };
+  if (r.type === 'pin') return [r.salt, r.hash].every(x => /^[A-Za-z0-9+/=]{20,60}$/.test(x || '')) ? { ...o, salt: r.salt, hash: r.hash } : null;
   if (r.type === 'tx') {
     if (!['in', 'out', 'move'].includes(r.kind) || !Number.isSafeInteger(r.amt) || r.amt <= 0 || !/^\d{4}-\d\d-\d\d$/.test(r.date)) return null;
     Object.assign(o, { kind: r.kind, amt: r.amt, date: r.date });
@@ -195,8 +196,89 @@ function syncSoon(ms = 0) { if (nextSync === Infinity) syncAgain = true; else ne
 setInterval(() => { if (conn && !document.hidden && Date.now() >= nextSync) syncNow(); }, 250);
 addEventListener('online', () => { fails = 0; syncSoon(); });
 addEventListener('offline', () => conn && setSync('off', ERR.net));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastTouch = Date.now(); syncSoon(); } });
-addEventListener('pointerdown', () => { lastTouch = Date.now(); }, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkLock(); lastTouch = Date.now(); syncSoon(); } });
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(ev, () => { checkLock(); lastTouch = Date.now(); if (!locked) seen(); }, { passive: true, capture: true });
+
+/* ───────── PIN i blokada po 10 minutach ───────── */
+const LOCK_MS = 10 * 60 * 1000, ls = (k, v) => { try { if (v === undefined) return localStorage.getItem('centrum-' + k); localStorage.setItem('centrum-' + k, v); } catch { return null; } };
+let locked = false, typed = '', pinBusy = false, seenAt = 0, afterUnlock = null;
+const pinRec = () => { const p = R.get('pin'); return p && !p.del ? p : null; };
+function seen(force) { const n = Date.now(); if (force || n - seenAt > 5000) { seenAt = n; ls('seen', n); } }
+function checkLock() {
+  if (locked || !pinRec()) return;
+  const idle = Date.now() - Math.max(Number(ls('seen')) || 0, seenAt);
+  if (ls('locked') === '1' || idle >= LOCK_MS || idle < -60000) lockNow();
+}
+function lockNow() { if (!pinRec()) return; locked = true; typed = ''; ls('locked', '1'); closeSheet(); $('#toast').className = ''; render(); }
+function unlock() { locked = false; typed = ''; ls('locked', '0'); ls('fail', '0'); ls('until', '0'); seen(true); render(); if (afterUnlock) { const f = afterUnlock; afterUnlock = null; f(); } }
+setInterval(checkLock, 5000);
+addEventListener('storage', e => { if (e.key === 'centrum-locked') { if (e.newValue === '1') checkLock(); else if (locked) unlock(); } });
+async function pinHash(pin, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: 300000 }, k, 256));
+}
+const pinWait = () => Math.ceil((Number(ls('until')) - Date.now()) / 1000);
+/** true, gdy PIN pasuje; po 5 pomyłkach przerwa, za każdym razem dłuższa */
+async function pinOk(pin) {
+  const p = pinRec(); if (!p) return true;
+  if (pinWait() > 0) return false;
+  if (await pinHash(pin, p.salt) === p.hash) { ls('fail', '0'); return true; }
+  const n = (Number(ls('fail')) || 0) + 1; ls('fail', n);
+  if (n >= 5) ls('until', Date.now() + Math.min(900, 30 * 2 ** (n - 5)) * 1000);
+  return false;
+}
+function vLock(msg = '') {
+  const w = pinWait();
+  return `<div class="lock"><div class="lk">${ICON.lock}</div><h1>Wpisz PIN</h1><p role="status" class="${msg || w > 0 ? 'neg' : ''}">${w > 0 ? `Za dużo prób. Spróbuj za ${w} s.` : msg || 'Pulpit jest zablokowany.'}</p>
+    <div class="dots" role="img" aria-label="Wpisane cyfry: ${typed.length} z 4">${[0, 1, 2, 3].map(i => `<i class="${i < typed.length ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-key="${n}">${n}</button>`).join('')}<span></span><button data-key="0">0</button><button data-key="x" aria-label="Usuń cyfrę">${ICON.prev}</button></div>
+    <button class="link" data-act="forgot">Nie pamiętam PIN-u</button></div>`;
+}
+const paintLock = msg => { $('#main').innerHTML = vLock(msg); };
+async function key(k) {
+  if (!locked || pinBusy || sheet.open) return;
+  if (pinWait() > 0) return paintLock();
+  if (k === 'x') { typed = typed.slice(0, -1); return paintLock(); }
+  if (typed.length < 4) typed += k;
+  paintLock();
+  if (typed.length < 4) return;
+  pinBusy = true; const ok = await pinOk(typed); pinBusy = false;
+  if (ok) unlock(); else { typed = ''; paintLock('Zły PIN. Spróbuj jeszcze raz.'); }
+}
+document.addEventListener('keydown', e => { if (locked && !e.ctrlKey && !e.metaKey && !e.altKey) { if (/^\d$/.test(e.key)) { e.preventDefault(); key(e.key); } else if (e.key === 'Backspace' && !sheet.open) key('x'); } });
+setInterval(() => { if (locked && !sheet.open && Number(ls('until')) > 0) { if (pinWait() <= 0) ls('until', '0'); paintLock(); } }, 1000);
+
+const pinFld = (n, t) => `<label class="fld"><span>${t}</span><input name="${n}" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>`;
+function pinForm() {
+  if (!conn) return toast('Najpierw włącz synchronizację. Dzięki niej odzyskasz dostęp, gdy zapomnisz PIN-u.');
+  const has = !!pinRec();
+  openSheet(`<form method="dialog" data-f="pin" novalidate>${head(has ? 'Zmień PIN' : 'Ustaw PIN')}<p>4 cyfry. Ten sam PIN zadziała na wszystkich Twoich urządzeniach.</p>${has ? pinFld('old', 'Obecny PIN') : ''}${pinFld('n1', 'Nowy PIN')}${pinFld('n2', 'Powtórz nowy PIN')}<p class="warn" role="alert"></p><div class="btns end"><button class="main">Zapisz PIN</button></div></form>`);
+  $('input', sheet).focus();
+  onOk = () => busy(async () => {
+    const a = val('n1');
+    if (!/^\d{4}$/.test(a)) return bad('PIN musi mieć dokładnie 4 cyfry.', 'n1');
+    if (a !== val('n2')) return bad('Te dwa PIN-y się różnią.', 'n2');
+    if (has && !await pinOk(val('old'))) return bad(pinWait() > 0 ? `Za dużo prób. Spróbuj za ${pinWait()} s.` : 'Obecny PIN się nie zgadza.', 'old');
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16))), hash = await pinHash(a, salt);
+    ls('locked', '0'); seen(true); closeSheet(); save({ id: 'pin', type: 'pin', salt, hash }); toast('PIN ustawiony. Pulpit zablokuje się po 10 minutach.');
+  });
+}
+function pinOff() {
+  openSheet(`<form method="dialog" data-f="pin" novalidate>${head('Wyłącz PIN')}<p>Pulpit przestanie się blokować na wszystkich urządzeniach.</p>${pinFld('old', 'Obecny PIN')}<p class="warn" role="alert"></p><div class="btns end"><button class="main">Wyłącz PIN</button></div></form>`);
+  fld('old').focus();
+  onOk = () => busy(async () => { if (!await pinOk(val('old'))) return bad(pinWait() > 0 ? `Za dużo prób. Spróbuj za ${pinWait()} s.` : 'PIN się nie zgadza.', 'old'); closeSheet(); remove(R.get('pin')); toast('PIN wyłączony.'); });
+}
+function forgotPin() {
+  openSheet(`<form method="dialog" data-f="pin" novalidate>${head('Nie pamiętasz PIN-u?')}<p>Wpisz hasło do synchronizacji, to długie. Usunę stary PIN i ustawisz nowy. Potrzebny jest internet.</p><label class="fld"><span>Hasło</span><input name="p1" type="password" autocomplete="current-password"></label><p class="warn" role="alert"></p><div class="btns end"><button class="main">Odblokuj</button></div></form>`);
+  fld('p1').focus();
+  onOk = () => busy(async () => {
+    if (!conn) return bad('To urządzenie nie jest połączone ze skrytką, więc nie mogę sprawdzić hasła.');
+    if (!val('p1')) return bad('Wpisz hasło.', 'p1');
+    let m; try { m = await call(conn.url, { a: 'meta' }); } catch { return bad('Nie ma połączenia ze skrytką. Sprawdź internet i spróbuj jeszcze raz.'); }
+    if ((await derive(val('p1'), m.salt)).auth !== conn.auth) return bad('To hasło nie pasuje.', 'p1');
+    closeSheet(); const p = R.get('pin'); unlock(); if (p) remove(p); pinForm();
+  });
+}
 function setSync(st, msg = '') { const was = sync.st; sync.st = st; sync.msg = msg; if (was !== st) paintSync(); }
 
 async function connect(url, pass, fresh, salt) {
@@ -264,11 +346,14 @@ function go(v) { view = v; hist.n = 80; render(); scrollTo(0, 0); $('#main').foc
 function render(soft) {
   if (soft && $('#main').contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { stale = true; return; }
   stale = false;
+  if (locked && !pinRec()) { locked = false; ls('locked', '0'); }
+  document.body.classList.toggle('locked', locked);
+  if (locked) { $('#nav').innerHTML = $('#top').innerHTML = ''; if (!soft || !$('.lock')) paintLock(); return; }
   const tab = v => `<button data-go="${v}" ${view === v ? 'aria-current="page"' : ''}>${ICON[v]}<span>${VIEWS[v]}</span></button>`;
   $('#nav').innerHTML = `<b class="brand">Centrum oszczędności</b>${tab('mix')}${tab('hist')}<button class="add" data-form="in" aria-label="Dodaj operację">${ICON.plus}<span>Dodaj</span></button>${tab('out')}${tab('save')}${tab('set')}`;
   $('#top').innerHTML = `<h1>${VIEWS[view]}</h1><button id="sync" data-act="sync"></button>
     <button class="ico" data-act="hide" aria-label="${hidden ? 'Pokaż kwoty' : 'Ukryj kwoty'}" title="${hidden ? 'Pokaż kwoty' : 'Ukryj kwoty'}">${hidden ? ICON.eyeoff : ICON.eye}</button>
-    <button class="ico gear" data-go="set" aria-label="Ustawienia">${ICON.set}</button>`;
+    ${pinRec() ? `<button class="ico" data-act="lock" aria-label="Zablokuj teraz" title="Zablokuj teraz">${ICON.lock}</button>` : ''}<button class="ico gear" data-go="set" aria-label="Ustawienia">${ICON.set}</button>`;
   $('#main').innerHTML = { mix: vMix, hist: vHist, out: vOut, save: vSave, set: vSet }[view]();
   if (view === 'hist') paintHist();
   paintSync();
@@ -280,26 +365,29 @@ function paintSync() {
   const el = $('#sync'); if (!el) return;
   const T = { none: 'Tylko tutaj', busy: 'Synchronizuję', ok: 'Aktualne', off: 'Offline', err: 'Błąd' };
   if (!(sync.st === 'busy' && el.dataset.st === 'ok')) { el.dataset.st = sync.st; el.textContent = T[sync.st]; }
-  el.title = sync.msg || T[sync.st];
+  el.title = sync.msg || T[sync.st]; el.setAttribute('aria-label', 'Synchronizacja: ' + T[sync.st]);
 }
 
 /* Pulpit: suma, konta, miesiąc, ostatnie operacje */
 const initials = n => n.trim().split(/\s+/).slice(0, 2).map(w => [...w][0]).join('').toLocaleUpperCase('pl');
 function vMix() {
   const b = balances(), firms = accs('work'), pots = accs('save'), free = pots.filter(a => !a.lock), locked = pots.filter(a => a.lock);
-  const total = sum([...b.values()], v => v), part = f => sum(all('acc').filter(f), a => b.get(a.id));
+  const part = f => sum(accs().filter(f), a => b.get(a.id)), total = part(() => true), away = accs('', 1).some(a => a.arch);
+  const owe = accs('save', 1).filter(a => a.lock && a.goal > b.get(a.id)), left = a => a.goal - b.get(a.id);
   const saved = part(a => a.kind === 'save' && !a.lock), safe = part(a => a.kind === 'save' && a.lock);
   const now = txs().filter(x => x.date.startsWith(iso().slice(0, 7))), m = totals(now), name = monthName(iso().slice(0, 7), { month: 'long' });
   const line = a => {
     const v = b.get(a.id), inn = sum(now, x => x.kind === 'in' && x.to === a.id ? x.amt : 0), miss = Math.max(0, (a.goal || 0) - v);
-    const sub = a.kind === 'work' ? (inn ? `W tym mies. +${zl(inn)}` : 'W tym mies. bez wpłat') : a.lock ? (miss ? `Do uzupełnienia ${zl(miss)}` : 'Nie ruszać') : a.goal ? (miss ? `Brakuje ${zl(miss)} do celu` : 'Cel osiągnięty') : 'Bez ustalonego celu';
+    const sub = a.kind === 'work' ? (inn ? `W tym mies. +${zl(inn)}` : 'W tym mies. bez wpłat') : a.lock ? (miss ? `Do oddania ${zl(miss)}` : 'Nie ruszać') : a.goal ? (miss ? `Brakuje ${zl(miss)} do celu` : 'Cel osiągnięty') : 'Bez ustalonego celu';
     return `<li class="acc"><button class="open" data-chan="${a.id}"><i class="ava" style="--c:${a.color}">${a.lock ? ICON.lock : esc(initials(a.name))}</i><span class="nm"><b>${esc(a.name)}</b><small>${sub}</small></span><strong class="bal ${v < 0 ? 'neg' : ''}">${zl(v)}</strong></button>
       <span class="do"><button data-form="in" data-a="${a.id}" aria-label="Wpłać: ${esc(a.name)}">Wpłać</button><button data-form="out" data-a="${a.id}" aria-label="Wypłać: ${esc(a.name)}">Wypłać</button></span></li>`;
   };
   const block = (title, list, tot, add) => list.length ? `<section class="card"><header><h2>${title}</h2><b>${zl(tot)}</b></header><ul>${list.map(line).join('')}</ul>${add}</section>` : '';
   const last = txs().slice(0, 7);
-  return `<section class="total"><p>Masz razem</p><strong class="${total < 0 ? 'neg' : ''}">${zl(total)}</strong>
+  return `<section class="total"><p>Masz razem</p><strong class="${total < 0 ? 'neg' : ''}">${zl(total)}</strong>${away ? '<button class="link" data-go="set">Bez schowanych kont</button>' : ''}
       <div class="acts"><button class="main" data-form="in">Wpłać</button><button data-form="out">Wypłać</button><button data-form="move">Przenieś</button></div></section>
+    ${conn && !pinRec() ? '<button class="tipbar" data-act="setpin">' + ICON.lock + '<span><b>Ustaw PIN</b><small>Pulpit zablokuje się sam po 10 minutach</small></span></button>' : ''}
+    ${owe.length ? `<section class="card owe"><header><h2>Do oddania</h2><b>${zl(sum(owe, left))}</b></header><ul>${owe.map(a => `<li class="acc"><span class="nm"><b>${esc(a.name)}</b><small>Zostało z ${zl(a.goal)}</small></span><strong class="bal">${zl(left(a))}</strong><button class="pay" data-form="move" data-to="${a.id}" aria-label="Oddaj: ${esc(a.name)}">Oddaj</button></li>`).join('')}</ul></section>` : ''}
     <div class="cols2"><div>${block('Firmy', firms, total - saved - safe, '<button class="addrow" data-acc="work">Dodaj firmę</button>')}
       ${block('Oszczędności', free, saved, '<button class="addrow" data-acc="save">Dodaj cel</button>')}${block('Nietykalne', locked, safe, '')}</div>
     <div><section class="card"><header><h2>${name.replace(/^./, c => c.toUpperCase())}</h2></header><dl class="tri"><div><dt>Przyszło</dt><dd>${zl(m.in)}</dd></div><div><dt>Wydane</dt><dd>${zl(m.out)}</dd></div><div><dt>Odłożone</dt><dd class="${m.saved < 0 ? 'neg' : ''}">${zl(m.saved)}</dd></div></dl></section>
@@ -361,10 +449,10 @@ function vSave() {
     const first = mine.length ? mine[mine.length - 1].date : iso(), months = clamp((day(iso()) - day(first)) / 864e5 / 30, 1, 3);
     const pace = sum(mine, x => x.to === a.id ? x.amt : -x.amt) / months;
     const n = a.goal && v < a.goal && pace > 0 ? Math.ceil((a.goal - v) / pace) : 0;
-    const say = !a.goal ? '' : v >= a.goal ? (a.lock ? 'Pełna kwota jest na miejscu.' : 'Cel osiągnięty.') : `${a.lock ? 'Do uzupełnienia' : 'Brakuje'} ${zl(a.goal - v)}.` + (n && n < 120 && !hidden ? ` W obecnym tempie: ${monthName(addMonths(iso().slice(0, 7), n))}.` : '');
+    const say = !a.goal ? '' : v >= a.goal ? (a.lock ? 'Pełna kwota jest na miejscu.' : 'Cel osiągnięty.') : `${a.lock ? 'Do oddania' : 'Brakuje'} ${zl(a.goal - v)}.` + (n && n < 120 && !hidden ? ` W obecnym tempie: ${monthName(addMonths(iso().slice(0, 7), n))}.` : '');
     return `<article class="pot" style="--c:${a.color}"><header><h2>${a.lock ? ICON.lock : ''}${esc(a.name)}</h2><button class="link" data-acc="${a.id}">Zmień</button></header>
       <strong class="${v < 0 ? 'neg' : ''}">${zl(v)}</strong>${a.goal ? `<div class="goal" role="img" aria-label="${Math.round(p)}% celu"><i style="width:${p}%"></i></div><p>${Math.round(p)}% z ${zl(a.goal)}. ${say}</p>` : `<p>Ustaw kwotę celu, a pokażę, kiedy ją uzbierasz.</p>`}
-      <div class="quick"><button data-form="move" data-to="${a.id}">${a.lock ? 'Uzupełnij' : 'Odłóż'}</button><button data-form="out" data-a="${a.id}">Wydaj</button></div></article>`;
+      <div class="quick"><button data-form="move" data-to="${a.id}">${a.lock ? (a.goal > v ? 'Oddaj' : 'Dopłać') : 'Odłóż'}</button><button data-form="out" data-a="${a.id}">Wydaj</button></div></article>`;
   }).join('');
   const spent = txs().filter(x => x.kind === 'out' && isSave(x.from));
   return `<div class="pots">${pots}<button class="pot new" data-acc="save">${ICON.plus}<span>Nowy cel, np. nowy sprzęt albo wakacje</span></button></div>
@@ -376,6 +464,7 @@ function vSet() {
   return `<section class="set"><h2>Synchronizacja</h2>${window.MIKSER?.demo ? '<p>To tylko podgląd z przykładowymi danymi. Nic się tu nie zapisuje.</p>' : !db ? '<p>Ta przeglądarka nie pozwala zapisywać danych, więc synchronizacja jest tu wyłączona.</p>' : conn
     ? `<p>${sync.msg ? esc(sync.msg) : 'Włączona. Zmiany z innych urządzeń pojawiają się same.'}</p><div class="btns"><button data-act="sync">Synchronizuj teraz</button><button data-act="link">Podłącz kolejne urządzenie</button><button data-act="logout">Wyloguj to urządzenie</button></div>`
     : `<p>Dane są teraz tylko na tym urządzeniu. Połącz je ze skrytką, żeby mieć to samo na telefonie i komputerze.</p><button class="main" data-act="connect">Włącz synchronizację</button>`}</section>
+  <section class="set"><h2>PIN i blokada</h2><p>${pinRec() ? 'Włączone. Po 10 minutach bez używania pulpit się blokuje i trzeba wpisać PIN.' : 'Po ustawieniu PIN-u pulpit zablokuje się sam po 10 minutach bez używania.'}</p><div class="btns">${pinRec() ? '<button data-act="setpin">Zmień PIN</button><button data-act="lock">Zablokuj teraz</button><button data-act="pinoff">Wyłącz PIN</button>' : '<button class="main" data-act="setpin">Ustaw PIN</button>'}</div></section>
   <section class="set"><h2>Firmy i oszczędności</h2><ul class="edit">${accs('', 1).map(a => `<li><i class="dot" style="--c:${a.color}"></i><span>${esc(a.name)}${a.arch ? ' (schowana)' : ''}${a.put ? `<small>Podpowiadam ${zl(a.put)} do odłożenia z każdej wpłaty</small>` : ''}</span><button class="link" data-acc="${a.id}">Zmień</button></li>`).join('')}</ul><div class="btns"><button data-acc="work">Dodaj firmę</button><button data-acc="save">Dodaj cel</button></div></section>
   <section class="set"><h2>Na co wydajesz</h2><ul class="edit">${cats().map(c => `<li><span>${esc(c.name)}</span><button class="link" data-cat="${c.id}">Zmień</button></li>`).join('')}</ul><div class="btns"><button data-cat="">Dodaj kategorię</button></div></section>
   <section class="set"><h2>Wygląd</h2><select data-theme-pick aria-label="Wygląd">${opt('', 'Taki jak w telefonie', theme)}${opt('light', 'Jasny', theme)}${opt('dark', 'Ciemny', theme)}</select></section>
@@ -387,7 +476,7 @@ const sheet = $('#sheet');
 let F = null, onOk = null;
 function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); }
 function closeSheet() { if (sheet.open) sheet.close(); }
-sheet.addEventListener('close', () => { F = null; onOk = null; sheet.innerHTML = ''; });
+sheet.addEventListener('close', () => { if (sheet.open) return; F = null; onOk = null; sheet.innerHTML = ''; });
 let downOut = false;
 sheet.addEventListener('pointerdown', e => { downOut = e.target === sheet; });
 sheet.addEventListener('click', e => { if (e.target === sheet && downOut) closeSheet(); });
@@ -504,7 +593,7 @@ function accForm(arg) {
       : `<label class="fld"><span>Ile złotych podpowiadać do odłożenia (nieobowiązkowe)</span><input name="put" inputmode="decimal" autocomplete="off" value="${forInput(a?.put)}" placeholder="np. 400"></label>`}
     <fieldset><legend>Kolor</legend><div class="cols">${COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${c === color ? 'checked' : ''} aria-label="Kolor ${c}"><i style="background:${c}"></i></label>`).join('')}</div></fieldset>
     <p class="warn" role="alert"></p><div class="btns end">${a ? `<button type="button" class="del" data-act="dropacc">${a.arch ? 'Przywróć' : used ? 'Schowaj' : 'Usuń'}</button>` : ''}<button class="main">Zapisz</button></div></form>`);
-  $('.warn', sheet).textContent = used && !a.arch ? 'Schowana firma znika z pulpitu, ale jej historia i pieniądze zostają.' : '';
+  $('.warn', sheet).textContent = used && !a.arch ? 'Po schowaniu znika z pulpitu i nie wlicza się do „Masz razem”. Historia zostaje, a przywrócisz to w ustawieniach.' : '';
   onOk = () => {
     const name = val('name').trim(); if (!name) return bad('Wpisz nazwę.', 'name');
     const r = { ...(a || { id: uid(), type: 'acc', kind, ord: Math.max(0, ...accs(kind, 1).map(x => x.ord || 0)) + 1 }), name, color: val('color') };
@@ -564,6 +653,7 @@ async function busy(fn) {
 
 let toastT;
 function toast(msg, undo) {
+  if (locked) return;
   const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>Cofnij</button>' : ''}`; t.className = 'on';
   if (undo) $('button', t).onclick = () => { t.className = ''; undo(); };
   clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, undo ? 7000 : 3500);
@@ -580,20 +670,21 @@ function csv() {
 async function restore(file) {
   try {
     const j = JSON.parse(await file.text()); if (j.app !== 'mikser' || !Array.isArray(j.recs)) throw 0;
-    const n = await merge(j.recs.map(clean).filter(Boolean), { queue: true }); render(); syncSoon();
+    const n = await merge(j.recs.map(clean).filter(x => x && x.type !== 'pin'), { queue: true }); render(); syncSoon();
     toast(n ? `Wczytano wpisy z kopii: ${n}.` : 'Wszystko z tej kopii już tu jest.');
   } catch { toast('To nie jest plik kopii z tej aplikacji.'); }
 }
 
 /* ───────── Obsługa kliknięć ───────── */
 const ACT = {
+  setpin: pinForm, pinoff: pinOff, lock: lockNow, forgot: forgotPin,
   close: closeSheet, deltx: deleteTx, dropacc: dropAcc, csv, connect: () => connectForm(),
   dropcat: () => { const c = live(sheet.dataset.cat); closeSheet(); remove(c); toast(`Usunięto: ${c.name}.`, () => save(c)); },
   hide: () => { hidden = !hidden; kvSet('hidden', hidden); render(); },
   more: () => { hist.n += 200; paintHist(); },
   sync: () => { if (!conn) return db ? connectForm() : toast('Ta przeglądarka nie pozwala zapisywać danych.'); if (sync.msg) toast(sync.msg); fails = 0; syncSoon(); },
   link: async () => { const u = `${location.href.split(/[?#]/)[0]}#polacz=${encodeURIComponent(conn.url)}`; try { await navigator.clipboard.writeText(u); toast('Skopiowano link. Otwórz go na drugim urządzeniu i wpisz hasło.'); } catch { ask('Link dla drugiego urządzenia', u, 'Gotowe', () => {}); } },
-  backup: () => download(`centrum-kopia-${iso()}.json`, 'application/json', JSON.stringify({ app: 'mikser', v: 1, recs: [...R.values()] })),
+  backup: () => download(`centrum-kopia-${iso()}.json`, 'application/json', JSON.stringify({ app: 'mikser', v: 1, recs: [...R.values()].filter(x => x.type !== 'pin') })),
   restore: () => $('#file').click(),
   logout: async () => {
     const n = await waiting();
@@ -605,7 +696,8 @@ const ACT = {
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-chan]'); if (!b) return;
   const d = b.dataset;
-  if (d.go) go(d.go);
+  if (d.key) key(d.key);
+  else if (d.go) go(d.go);
   else if (d.act) ACT[d.act]();
   else if (d.form) openForm(d.form, { a: d.a, to: d.to });
   else if (d.edit) editForm(d.edit);
@@ -650,12 +742,14 @@ darkMq.addEventListener('change', paintTheme);
     conn = await kvGet('conn') || null;
     navigator.storage?.persist?.();
   } catch (e) { console.warn(e); db = null; toast('Ta przeglądarka nie zapisuje danych. Otwórz ją w zwykłym oknie, nie prywatnym.'); }
+  if (db && await kvGet('ver') !== 2) { await kvSet('rev', 0); await kvSet('ver', 2); }
   if (conn) sync.st = 'busy';
+  checkLock(); if (!locked) seen(true);
   render();
   const link = location.hash.match(/^#polacz=(.+)/), act = new URLSearchParams(location.search).get('do');
   if (link || act) history.replaceState(null, '', location.pathname);
   if (link && !conn && db) connectForm(decodeURIComponent(link[1]));
-  else if (['in', 'out', 'move'].includes(act)) openForm(act);
+  else if (['in', 'out', 'move'].includes(act)) { if (locked) afterUnlock = () => openForm(act); else openForm(act); }
   else if (!conn && db && window.MIKSER?.url && !all('tx').length) connectForm();
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
 })();
